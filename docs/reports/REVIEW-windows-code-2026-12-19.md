@@ -3,7 +3,12 @@
 > 日期：2026-12-19 · 复查人：lead 对话
 > 范围：BLOCK-03（pc/filter/）、BLOCK-04（pc/core/ + pc/host_cli/）、BLOCK-05（pc/ui/ + pc/installer/）、BLOCK-06（tests/）
 > 方式：逐文件人工审读（只写代码不编译纪律不变，未做本机编译验证）
-> 结论：**发现 24 处问题（致命 7 / 高危 8 / 中低 9），全部已修复**，除注明外均为本次复查内修毕。
+> 结论：**三轮共发现 31 处问题（致命 7 / 高危 8 / 中低 16），全部已修复**。
+> 第一轮 24 处见下表；二轮 4 处（json_lite 缺 `<cctype>`、transport.cpp
+> kInvalidSocket 守卫错位、wbscam_filter.cpp MSVC C2664、shm_writer 槽容量
+> 越界防护）与三轮 3 处（decoder 手写 SPS 解析器位域跳序错误→删除，尺寸
+> 以 FFmpeg 上下文为唯一事实来源；adb start-server / forward 系列不带 `-P`
+> 端口→5038 回退后全部错位→统一带 `-P`）已随对应提交入库。
 
 ---
 

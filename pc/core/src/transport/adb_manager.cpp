@@ -312,17 +312,26 @@ bool AdbManager::start_tracking(std::string& err) {
         return false;
     }
 
-    // 确保 adb server 活着：先探测默认端口，被占/起不来则按 C1 落 5038
+    // 确保 adb server 活着：先探测当前端口，被占/起不来则按 C1 落 5038
+    // 复查三轮 2026-12-19：start-server 必须带 -P 当前端口——
+    // 旧版不带，回退到 5038 后再次 start_tracking 会把 server 起回 5037，
+    // 而跟踪线程连的是 adb_server_port_(5038)，端口错位。
     {
         std::string out, e;
-        if (!run_capture({"start-server"}, out, e, 8000)) {
+        const std::string port_str = std::to_string(adb_server_port_);
+        if (!run_capture({"-P", port_str, "start-server"}, out, e, 8000)) {
             // 5037 可能被手机助手类占用 → 换 5038（C1 约定，Host 自动处理并提示）
-            if (!conflict_reported_) {
-                conflict_reported_ = true;
-                push_event(AdbEvent{AdbEventType::AdbError, "",
-                                    "adb_conflict: default 5037 busy, falling back to 5038"});
-            }
-            if (!restart_adb_server(5038, err)) {
+            if (adb_server_port_ == 5037) {
+                if (!conflict_reported_) {
+                    conflict_reported_ = true;
+                    push_event(AdbEvent{AdbEventType::AdbError, "",
+                                        "adb_conflict: default 5037 busy, falling back to 5038"});
+                }
+                if (!restart_adb_server(5038, err)) {
+                    return false;
+                }
+            } else {
+                err = "adb start-server failed on port " + port_str + ": " + e;
                 return false;
             }
         }
@@ -571,14 +580,19 @@ bool AdbManager::apply_forward(const std::string& serial, std::string& err) {
 
     const std::string tcp_spec = "tcp:" + std::to_string(forward_port_);
     const std::string local    = "localabstract:wbsbd";   // C1 socket 名
+    // 复查三轮 2026-12-19：所有 adb 调用统一带 -P 当前 server 端口，
+    // 否则 5038 回退后 forward 会打到默认 5037（可能是别家 server）
+    const std::string port_arg = std::to_string(adb_server_port_);
 
     // 先移除可能残留的同端口转发（幂等）
     std::string out, e;
-    run_capture({"-s", serial, "forward", "--remove", tcp_spec}, out, e, 3000);
+    run_capture({"-P", port_arg, "-s", serial, "forward", "--remove", tcp_spec},
+                out, e, 3000);
 
     out.clear();
     e.clear();
-    if (!run_capture({"-s", serial, "forward", tcp_spec, local}, out, e, 5000)) {
+    if (!run_capture({"-P", port_arg, "-s", serial, "forward", tcp_spec, local},
+                     out, e, 5000)) {
         err = "forward " + tcp_spec + " -> " + local + " failed: " + e;
         return false;
     }
@@ -588,8 +602,10 @@ bool AdbManager::apply_forward(const std::string& serial, std::string& err) {
 void AdbManager::remove_forward(const std::string& serial) {
     if (serial.empty()) return;
     const std::string tcp_spec = "tcp:" + std::to_string(forward_port_);
+    const std::string port_arg = std::to_string(adb_server_port_);
     std::string out, e;
-    run_capture({"-s", serial, "forward", "--remove", tcp_spec}, out, e, 3000);
+    run_capture({"-P", port_arg, "-s", serial, "forward", "--remove", tcp_spec},
+                out, e, 3000);
 }
 
 } // namespace transport

@@ -72,14 +72,15 @@ public:
     template <typename Fn>
     void Flush(Fn&& on_frame);
 
-    /** 当前解码帧的尺寸（解析自 SPS），0 表示尚未解析 */
+    /** 当前解码帧的尺寸（来自 FFmpeg 解码上下文），0 表示尚未出帧 */
     uint32_t width()  const { return width_; }
     uint32_t height() const { return height_; }
 
 private:
-    bool parse_sps(const uint8_t* data, size_t size,
-                   uint32_t& w, uint32_t& h);
-
+    // 复查三轮 2026-12-19：删除旧版手写 parse_sps——其位域跳序错误
+    // （漏 log2_max_frame_num / pic_order_cnt_type / max_num_ref_frames /
+    // scaling list 等条件字段），且属死代码。帧尺寸以 FFmpeg
+    // avcodec 上下文为唯一事实来源（接线时在 Impl 内更新 width_/height_）。
     struct Impl;
     std::unique_ptr<Impl> impl_;
     uint32_t width_  = 0;
