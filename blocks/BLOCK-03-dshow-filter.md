@@ -38,3 +38,17 @@
 ## 交接指令（复制给新对话）
 
 > 工作区：安卓手机变电脑外设。依次读 REQUIREMENTS.md、TECH_DESIGN.md、CONTRACTS.md、blocks/BLOCK-03-dshow-filter.md，承接 BLOCK-03。只改 pc/filter/ 与 docs/reports/BLOCK-03*，产物放 pc/out/。先做阶段一测试图版；新电脑未到位时只写代码不编译。先向我复述范围与门禁规则，确认后开工。
+
+### 分两种情况（按当时 Windows 是否到位选开头那段）
+
+**A. Windows 已装好 VS2022 社区版(勾「使用 C++ 的桌面开发」)并已接入（adb/SSH）** → 用 blocks 里原话术，一路编译+跑 M0b 生死门禁到底。
+
+**B. Windows 还没到位（当前默认）** → 粘贴下面这段（纯写码待命版）：
+
+> 工作区：安卓手机变电脑外设。请依次读取 REQUIREMENTS.md、TECH_DESIGN.md、CONTRACTS.md、blocks/BLOCK-03-dshow-filter.md，承接 BLOCK-03（PC DirectShow 虚拟摄像头滤镜）。
+>
+> 当前无带 C++ 环境的 Windows 电脑，按「手机端先写码、Windows 到位再验」工作流：用本机 Termux clang 把 PC 源码完整写出并做力所能及的语法自检，严格按 CONTRACTS v1 接口，不在本机链接 .dll/.exe、不运行；只能在 Windows 验证的点（DShow 注册枚举、微信/OBS 能否选到）写成 TODO(win) 留进 docs/reports/BLOCK-03*，不要卡住。
+>
+> 任务分两阶段：阶段一最小测试图滤镜（彩条+滚动毫秒时间戳，不依赖共享内存），按 CONTRACTS C1 的 CLSID/友好名注册「WBS 摄像头·后置/前置」，x86 与 x64 都配好工程；阶段二接 CONTRACTS C3 共享内存读帧 + C4 格式协商正式版。技术栈 C++20/MSVC/CMake（参考 OBS win-dshow / SDK PushSource strmbase CSource/CSourceStream）。
+>
+> 纪律：只改 pc/filter/ 与 docs/reports/BLOCK-03*，产物源码归位；接口只认 CONTRACTS v1，要改先提请求等 lead。M0b 兼容矩阵是生死门禁（日后 Windows 到位才跑）：微信视频/腾讯会议/钉钉/OBS/直播伴侣任一选不到 → 停止后续开发并报告，不得自行加驱动或扩范围。零预算/免签名/免测试模式硬约束。开工前先向我复述范围与两阶段计划，确认后动手。现在开工。

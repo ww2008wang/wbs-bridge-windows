@@ -41,3 +41,17 @@
 ## 交接指令（复制给新对话）
 
 > 工作区：安卓手机变电脑外设。依次读 REQUIREMENTS.md、TECH_DESIGN.md、CONTRACTS.md、blocks/BLOCK-04-pc-core.md，承接 BLOCK-04。只改 pc/core/、pc/host_cli/、pc/third_party/ 与 docs/reports/BLOCK-04*，产物放 pc/out/。接口只认 CONTRACTS v1（尤其 C5 C ABI）。新电脑未到位时只写代码不编译。先向我复述范围与验收标准，确认后开工。
+
+### 分两种情况（按当时 Windows 是否到位选开头那段）
+
+**A. Windows 已装好 VS2022 社区版并已接入（adb/SSH）** → 用 blocks 里原话术，一路编译 + 跑 M0b 实测（ADB 插线耗时/双缆延迟/接管验证）。
+
+**B. Windows 还没到位（当前默认）** → 粘贴下面这段（纯写码待命版）：
+
+> 工作区：安卓手机变电脑外设。请依次读取 REQUIREMENTS.md、TECH_DESIGN.md、CONTRACTS.md、blocks/BLOCK-04-pc-core.md，承接 BLOCK-04（PC 核心库）。
+>
+> 当前无带 C++ 环境的 Windows 电脑，按「手机端先写码、Windows 到位再验」工作流：用本机 Termux clang 把 PC 源码完整写出并做力所能及的语法自检，严格按 CONTRACTS v1 接口，不在本机链接 .lib/.exe、不运行；只能在 Windows 验证的点（ADB 插线耗时、VoiceMeeter 双缆延迟、IPolicyConfig 接管）写成 TODO(win) 留进 docs/reports/BLOCK-04*，不要卡住。
+>
+> 任务：实现无 UI 内核——AdbManager（track-devices/forward tcp:27183 localabstract:wbsbd/重连退避）、WiFi TCP、FFmpeg h264 解码→CONTRACTS C3 共享内存写入、WASAPI 音频双通路（麦克风渲染到 mic_endpoint / 扬声器环回采集 spk_endpoint，端点名走 config 不硬编码）、IPolicyConfig 默认设备接管/恢复、C2 协议会话，全部按 C5 交付 C ABI 静态库 wbscore.lib + include/wbscore.h + 无头 CLI 验证台 wbscore_cli.exe。技术栈 C++20/MSVC/CMake/vcpkg(ffmpeg LGPL, opus)。
+>
+> 纪律：只改 pc/core/、pc/host_cli/、pc/third_party/ 与 docs/reports/BLOCK-04*；接口只认 CONTRACTS v1（尤其 C5），要改先提请求等 lead；与 BLOCK-03 完全并行、互不依赖对方代码。VoiceMeeter 直通延迟实测若不达标（日后 Windows 才测得出），停下报告 lead 由用户定夺是否 ~$5 换 VB-CABLE A+B，不得自行购买或换方案。零预算/免签名硬约束。开工前先向我复述范围与模块清单，确认后动手。现在开工。
