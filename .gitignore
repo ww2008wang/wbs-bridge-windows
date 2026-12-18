@@ -1,0 +1,8 @@
+# 构建产物与本机缓存
+android/build/
+probes/build/
+probes/out/
+android/test-scripts/tmp/
+*.apk
+*.keystore
+*.log

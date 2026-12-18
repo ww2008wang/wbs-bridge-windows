@@ -1,0 +1,134 @@
+#!/bin/bash
+# WBS Bridge · 手机端命令行工具（本机运维用）
+#
+# 为什么需要它：
+#   1) 应用被系统回收后，`am start` 从后台会被拦（静默失败）；
+#      真实点击桌面图标才可靠 —— `wbsd start` 就是这么做的。
+#   2) 应用日志写在 /sdcard/Download/wbsd-log.txt（MediaStore，免权限），
+#      `wbsd log` 直接读，不依赖系统日志权限。
+#
+# 用法：sh android/wbsd <命令> [参数]
+set -u
+ROOT=$(cd "$(dirname "$0")/.." && pwd)      # 工作区根
+ANDROID="$ROOT/android"
+PKG=com.wbsbd.bridge
+LOG=/sdcard/Download/wbsd-log.txt
+TOKEN="${DSH_BRIDGE_TOKEN:-}"
+B=http://127.0.0.1:3083
+
+say() { echo "[wbsd] $*"; }
+
+cmd_build() { sh "$ANDROID/build.sh"; }
+
+cmd_deploy() { sh "$ANDROID/test-scripts/deploy.sh"; }
+
+# 可靠启动：回桌面 → 点图标（绕过后台启动限制）
+cmd_start() {
+  scr key home >/dev/null 2>&1; sleep 1.5
+  if dev node op=click text="WBS Bridge" 2>/dev/null | grep -q '"ok":true'; then
+    say "已点击桌面图标启动"
+  else
+    say "桌面没找到图标，尝试 am start（可能被后台限制）"
+    am start -n "$PKG/.ui.MainActivity" >/dev/null 2>&1
+  fi
+  sleep 3
+  cmd_state
+}
+
+cmd_stop() {
+  am force-stop "$PKG" 2>/dev/null
+  say "已停止 $PKG"
+}
+
+cmd_log() {
+  local n=${1:-40}
+  if [ ! -f "$LOG" ]; then say "日志文件不存在：$LOG（应用未启动过？）"; exit 1; fi
+  tail -n "$n" "$LOG"
+}
+
+cmd_logall() { cat "$LOG"; }
+
+cmd_state() {
+  local tcp
+  tcp=$(node -e 'const n=require("net");const s=n.connect({host:"127.0.0.1",port:27183});
+    s.on("connect",()=>{console.log("LISTENING");s.destroy()});
+    s.on("error",()=>console.log("CLOSED"));s.setTimeout(2000,()=>{console.log("TIMEOUT");s.destroy()})' 2>/dev/null)
+  local fg
+  fg=$(scr dump 2>/dev/null | sed -n '2p')
+  say "目标端口 27183: ${tcp:-?}"
+  say "当前前台: ${fg:-?}"
+  if [ -f "$LOG" ]; then say "日志行数: $(wc -l < "$LOG")"; fi
+}
+
+cmd_test() { node "$ANDROID/test-scripts/proto_test.mjs" "$@"; }
+
+# WiFi：手机主动连电脑（UI 自动化：点行 → 填目标 → 点连接）
+cmd_wifi() {
+  local target=${1:?用法: wbsd wifi 192.168.1.10:27183}
+  cmd_start >/dev/null 2>&1
+  dev node op=click text="WiFi 连接电脑" >/dev/null 2>&1 || { say "没找到 WiFi 行"; exit 1; }
+  sleep 1.5
+  scr input "$target" --target ":" >/dev/null 2>&1
+  sleep 0.6
+  dev node op=click text="连接" >/dev/null 2>&1
+  sleep 3
+  say "已发起连接 → $target"
+  cmd_log 8
+}
+
+# 三开关：wbsd switches on|off|1,0,1
+cmd_switches() {
+  local spec=${1:?用法: wbsd switches 1,1,1 | on | off}
+  cmd_start >/dev/null 2>&1
+  local cam mic spk
+  case "$spec" in
+    on)  cam=1; mic=1; spk=1 ;;
+    off) cam=0; mic=0; spk=0 ;;
+    *)   IFS=, read -r cam mic spk <<< "$spec" ;;
+  esac
+  local i=0
+  for pair in "摄像头:$cam" "麦克风:$mic" "扬声器:$spk"; do
+    local name=${pair%%:*} want=${pair##*:}
+    local row=$((691 + i * 141))
+    # 读当前状态：点击后由应用自身记录，先点一次再按需修正
+    local cur=$(scr dump 2>/dev/null | grep -E "switch.*~$name" | head -1 | grep -q " cv " && echo 1 || echo 0)
+    if [ "$cur" != "$want" ]; then
+      dev node op=click text="$name" >/dev/null 2>&1
+      sleep 0.8
+    fi
+    i=$((i + 1))
+  done
+  say "已请求开关: cam=$cam mic=$mic spk=$spk"
+  cmd_log 6
+}
+
+cmd_help() {
+  cat <<EOF
+WBS Bridge 手机端命令行
+
+  wbsd build            构建 APK
+  wbsd deploy           安装 + 点确认 + 校验版本 + 启动
+  wbsd start            可靠启动（回桌面点图标）
+  wbsd stop             强制停止
+  wbsd state            端口/前台/日志概况
+  wbsd log [n]          读最后 n 行日志（默认 40）
+  wbsd logall           读全部日志
+  wbsd test [ip]        跑协议自测（默认 127.0.0.1）
+  wbsd wifi IP[:PORT]   让手机主动连电脑
+  wbsd switches on|off|1,0,1   设置三开关
+EOF
+}
+
+case "${1:-help}" in
+  build)    cmd_build ;;
+  deploy)   cmd_deploy ;;
+  start)    cmd_start ;;
+  stop)     cmd_stop ;;
+  state)    cmd_state ;;
+  log)      shift; cmd_log "${1:-40}" ;;
+  logall)   cmd_logall ;;
+  test)     shift; cmd_test "$@" ;;
+  wifi)     shift; cmd_wifi "$@" ;;
+  switches) shift; cmd_switches "$@" ;;
+  *)        cmd_help ;;
+esac

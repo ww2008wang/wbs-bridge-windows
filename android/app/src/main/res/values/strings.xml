@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">WBS Bridge</string>
+
+    <string name="status_offline">● 未连接</string>
+    <string name="detail_waiting">等待电脑连接…</string>
+    <string name="hint_connect">插上 USB 或连接 WiFi</string>
+
+    <string name="switch_camera">摄像头</string>
+    <string name="switch_microphone">麦克风</string>
+    <string name="switch_speaker">扬声器</string>
+    <string name="wifi_connect">WiFi 连接电脑</string>
+    <string name="wifi_unset">未配置</string>
+    <string name="wifi_dialog_title">连接电脑（WiFi）</string>
+    <string name="wifi_dialog_hint">电脑 IP:端口（如 192.168.1.10:27183）</string>
+    <string name="wifi_btn_connect">连接</string>
+    <string name="wifi_btn_disconnect">断开</string>
+</resources>

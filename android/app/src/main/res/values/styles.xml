@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Android 8/9（API 26–28）没有 DeviceDefault.DayNight，回落浅色 -->
+    <style name="Theme.WBSBridge" parent="@android:style/Theme.DeviceDefault.Light">
+        <item name="android:windowLightStatusBar">true</item>
+    </style>
+</resources>
