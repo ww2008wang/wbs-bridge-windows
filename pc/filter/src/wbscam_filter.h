@@ -6,6 +6,8 @@
 
 #pragma once
 
+#include "guid_defs.h"
+
 #ifdef _WIN32
 #include <windows.h>
 #include <dshow.h>

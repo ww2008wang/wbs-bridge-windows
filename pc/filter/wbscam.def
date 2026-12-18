@@ -1,0 +1,10 @@
+; wbscam.def — COM DLL 导出定义
+;
+; strmbase 已提供 DllGetClassObject 和 DllCanUnloadNow，
+; 这里只导出注册/反注册函数。
+
+LIBRARY wbscam
+
+EXPORTS
+    DllRegisterServer   PRIVATE
+    DllUnregisterServer PRIVATE

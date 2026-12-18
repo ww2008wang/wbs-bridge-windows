@@ -6,7 +6,30 @@
 
 #pragma once
 
+#ifdef _WIN32
 #include <guiddef.h>
+#else
+// 非 Windows 桩: 最小 GUID 定义（仅供语法检查）
+#include <cstdint>
+
+#ifndef _GUID_DEFINED
+#define _GUID_DEFINED
+struct GUID {
+    uint32_t Data1;
+    uint16_t Data2;
+    uint16_t Data3;
+    uint8_t  Data4[8];
+};
+#endif
+
+#ifndef DEFINE_GUID
+#define DEFINE_GUID(name, l, w1, w2, b1,b2,b3,b4,b5,b6,b7,b8) \
+    static const GUID name = { l, w1, w2, {b1,b2,b3,b4,b5,b6,b7,b8} }
+#endif
+
+typedef GUID CLSID;
+typedef GUID IID;
+#endif // _WIN32
 
 // ──────────────────────────────────────────────────────────────
 // 滤镜 CLSID（CONTRACTS C1）
