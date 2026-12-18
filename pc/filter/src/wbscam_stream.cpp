@@ -307,14 +307,14 @@ STDMETHODIMP CWbsCamStream::SetFormat(AM_MEDIA_TYPE* pmt) {
 STDMETHODIMP CWbsCamStream::GetFormat(AM_MEDIA_TYPE** ppmt) {
     if (!ppmt) return E_POINTER;
 
-    *ppmt = (AM_MEDIA_TYPE*)CoTaskMemAlloc(sizeof(AM_MEDIA_TYPE));
-    if (!*ppmt) return E_OUTOFMEMORY;
-
+    // 复查修复 2026-12-19：旧版把栈上 CMediaType 浅拷贝给调用方，
+    // mt 析构会释放 pbFormat → *ppmt 悬垂。改用 CreateMediaType 深拷贝。
     CMediaType mt;
-    GetMediaType(0, &mt); // 返回第一个（NV12 1080p30）
-    **ppmt = mt;
+    HRESULT hr = GetMediaType(0, &mt);   // 返回第一个（NV12 1080p30）
+    if (FAILED(hr)) return hr;
 
-    return S_OK;
+    *ppmt = mt.CreateMediaType();
+    return *ppmt ? S_OK : E_OUTOFMEMORY;
 }
 
 STDMETHODIMP CWbsCamStream::GetNumberOfCapabilities(int* piCount,

@@ -66,6 +66,14 @@ private:
 /** 解析 UTF-8 JSON 文本。成功返回 true。 */
 bool parse(const std::string& text, Value& out);
 
+/**
+ * @brief 把 Value 序列化回 JSON 文本（复查修复 2026-12-19 新增）
+ *
+ * OnLenses 需要把解析出的 lenses 数组原样转发进事件 JSON，
+ * 旧版误用字面量 "[...]" 产生非法 JSON。
+ */
+std::string dump(const Value& v);
+
 /* ------------------------------ 写入 ------------------------------ */
 
 /**

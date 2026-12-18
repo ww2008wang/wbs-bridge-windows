@@ -2,8 +2,44 @@
 
 using namespace wbsbd::json;
 
+#ifdef _WIN32
+#  ifndef WIN32_LEAN_AND_MEAN
+#    define WIN32_LEAN_AND_MEAN
+#  endif
+#  include <windows.h>
+#endif
+
 namespace wbsbd {
 namespace control {
+namespace {
+
+/**
+ * C2.3 welcome.os 要求 "win10|win11"（复查修复 2026-12-19：旧版恒发 "win"）。
+ * GetVersionEx 被清单欺骗，用 ntdll!RtlGetVersion 拿真实 build：
+ * build >= 22000 → Win11，否则 Win10。
+ */
+const char* detect_os_name() {
+#ifdef _WIN32
+    using RtlGetVersionFn = LONG (WINAPI*)(PRTL_OSVERSIONINFOW);
+    HMODULE ntdll = GetModuleHandleW(L"ntdll.dll");
+    if (ntdll) {
+        auto fn = reinterpret_cast<RtlGetVersionFn>(
+            GetProcAddress(ntdll, "RtlGetVersion"));
+        if (fn) {
+            RTL_OSVERSIONINFOW ovi{};
+            ovi.dwOSVersionInfoSize = sizeof(ovi);
+            if (fn(&ovi) == 0) {
+                return ovi.dwBuildNumber >= 22000 ? "win11" : "win10";
+            }
+        }
+    }
+    return "win10";
+#else
+    return "other";
+#endif
+}
+
+} // namespace
 
 Session::Session(ISessionOutput* output) : out_(output) {}
 
@@ -53,13 +89,7 @@ void Session::OnHello(const c2::Frame& frame) {
     b.key("t"); b.value("welcome");
     b.key("ver"); b.value(1);
     b.key("host"); b.value("WbsBridge/0.1");
-    b.key("os"); b.value(
-#if defined(_WIN32)
-        "win"
-#else
-        "other"
-#endif
-    );
+    b.key("os"); b.value(detect_os_name());   // C2.3: "win10|win11"
     b.end_object();
 
     c2::Frame welcome = c2::make_ctrl(b.take(), seq_ctrl_++);
@@ -71,7 +101,11 @@ void Session::OnHello(const c2::Frame& frame) {
 
     state_  = State::Online;
     online_ = true;
+    // 复查修复 2026-12-19：心跳起点归零，首个 PING 在 2s 后发出，
+    // 丢失计数从头结算（旧版 last_ping_sent_ 未初始化会立刻连发）
     last_pong_recv_ = std::chrono::steady_clock::now();
+    last_ping_sent_ = last_pong_recv_;
+    ping_missed_    = 0;
 }
 
 /* ---------- OnFrame ---------- */
@@ -134,27 +168,32 @@ void Session::Tick() {
 
     auto now = std::chrono::steady_clock::now();
 
-    // 心跳发送
+    // 心跳：每 kPingIntervalMs 发一次 PING。
+    // 复查修复 2026-12-19：旧版丢失检测写在每个 Tick（~5ms）里自增
+    // ping_missed_，超时后 3 个 Tick（~15ms）即误判死链。
+    // 现改为：只在发送新 PING 时结算上一发是否被 PONG 应答，
+    // 连续 kPingMaxMissed(3) 发无应答 = 6s 无 PONG → 判断链（C2.4）。
     auto since_ping = std::chrono::duration_cast<std::chrono::milliseconds>(
         now - last_ping_sent_);
     if (since_ping.count() >= kPingIntervalMs) {
-        int64_t us = std::chrono::duration_cast<std::chrono::microseconds>(
-            now.time_since_epoch()).count();
-        c2::Frame ping = c2::make_ping(us);
-        out_->Send(ping);
-        last_ping_sent_ = now;
-    }
+        const bool had_ping = (last_ping_sent_ != std::chrono::steady_clock::time_point{});
+        if (had_ping && last_pong_recv_ < last_ping_sent_) {
+            ++ping_missed_;
+        } else {
+            ping_missed_ = 0;
+        }
 
-    // 心跳丢失检测
-    auto since_pong = std::chrono::duration_cast<std::chrono::milliseconds>(
-        now - last_pong_recv_);
-    if (since_pong.count() > kPingIntervalMs * 2) {
-        ++ping_missed_;
         if (ping_missed_ >= kPingMaxMissed) {
             online_ = false;
             state_  = State::Offline;
-            out_->OnFatal("heartbeat lost");
+            out_->OnFatal("heartbeat lost (3 PING without PONG, 6s)");
+            return;
         }
+
+        int64_t us = std::chrono::duration_cast<std::chrono::microseconds>(
+            now.time_since_epoch()).count();
+        out_->Send(c2::make_ping(us));
+        last_ping_sent_ = now;
     }
 }
 

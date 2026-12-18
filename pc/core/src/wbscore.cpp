@@ -97,6 +97,18 @@ struct Instance : public ISessionOutput {
     // 上次上报的 link 状态，用于去重
     std::string  last_link_state;
 
+    // 复查修复 2026-12-19：当前开关状态（get_state 用；旧版恒报 false）
+    SwitchSet    cur_switch{true, true, true};
+
+    // 复查修复 2026-12-19：wifi_connect 跨线程请求（cmd 在 UI 线程调用，
+    // TCP 只能在主循环碰，旧版直接 TODO 掉；现改为请求槽由主循环消费）
+    struct WifiRequest {
+        std::mutex m;
+        bool       pending = false;
+        std::string ip;
+        int        port = 27183;
+    } wifi_req;
+
     /* ---- 辅助 ---- */
 
     void fire_event(const std::string& json) {
@@ -139,13 +151,17 @@ struct Instance : public ISessionOutput {
     void OnLenses(const json::Value& lens_array) override {
         Builder b;
         b.begin_object();
-        b.key("t");      b.value("lenses");
-        b.key("list");   b.raw(lens_array.is_array() ? "[...]" : "[]");
+        b.key("t");    b.value("lenses");
+        // 复查修复 2026-12-19：旧版写字面量 "[...]"（非法 JSON），
+        // 现用 dump() 原样序列化解析出的数组
+        b.key("list"); b.raw(lens_array.is_array()
+                             ? json::dump(lens_array) : "[]");
         b.end_object();
         fire_event(b.take());
     }
 
     void OnRemoteSwitch(const SwitchSet& s) override {
+        cur_switch = s;   // 复查修复：跟踪开关状态供 get_state 读取
         Builder b;
         b.begin_object();
         b.key("t");   b.value("switch");
@@ -233,6 +249,31 @@ static void main_loop() {
                          + ev.detail + "\",\"hint\":\"Check adb installation\"}");
         }
 
+        /* ===== WiFi 连接请求（由 wbs_core_cmd 跨线程投递） ===== */
+        {
+            std::string ip; int wport = 0; bool pending = false;
+            {
+                std::lock_guard<std::mutex> lk(g.wifi_req.m);
+                pending = g.wifi_req.pending;
+                ip = g.wifi_req.ip; wport = g.wifi_req.port;
+                g.wifi_req.pending = false;
+            }
+            if (pending) {
+                g.tcp.close();
+                g.parser.reset();
+                if (g.tcp.open(ip, static_cast<uint16_t>(wport), 3000, err)) {
+                    g.tcp.set_nodelay(true);
+                    g.link_kind = LinkKind::Wifi;
+                    g.fire_link_event();
+                } else {
+                    g.link_kind = LinkKind::None;
+                    g.fire_link_event();
+                    g.fire_event("{\"t\":\"error\",\"code\":\"wifi_fail\",\"msg\":\""
+                                 + err + "\",\"hint\":\"确认手机与 PC 同局域网\"}");
+                }
+            }
+        }
+
         /* ===== TCP 收包 → C2 解析 ===== */
         if (g.tcp.is_open()) {
             int got = g.tcp.recv(recv_buf, sizeof(recv_buf), 10);
@@ -249,9 +290,34 @@ static void main_loop() {
                         g.dd_manager.Takeover(g.spk_endpoint,
                                               g.prev_default_device, err);
                         // 创建共享内存
+                        // TODO(win): 按 hello.lenses 的 facing 映射 rear/front 槽，
+                        // 当前固定 rear（单活跃镜头流，切镜头时重建）
                         if (!g.shm_writer.IsOpen()) {
                             g.shm_writer.Create("rear", 1920, 1080, err);
-                            g.shm_writer.SetOnline();
+                            // 注意：C3 规定 connected=1 表示在线——首帧发布后才置位，
+                            // 否则滤镜读到未初始化缓冲（复查修复 2026-12-19：
+                            // 旧版此处立即 SetOnline）
+                        }
+                        // 复查修复 2026-12-19：麦克风渲染端从未 Open，
+                        // FeedOpus 恒失败；连接建立即打开（48kHz 单声道 10ms 帧）
+                        if (!g.mic_renderer.IsOpen()) {
+                            AudioSpec spec{48000, 1, 10};
+                            if (!g.mic_renderer.Open(g.mic_endpoint, spec, err)) {
+                                g.fire_event(
+                                    "{\"t\":\"error\",\"code\":\"endpoint_missing\","
+                                    "\"msg\":\"mic endpoint open failed: " + err + "\","
+                                    "\"hint\":\"检查 VoiceMeeter 是否已安装\"}");
+                            }
+                        }
+                        // 复查修复：扬声器环回采集同样需要打开（下行通路）
+                        if (!g.spk_capturer.IsOpen()) {
+                            AudioSpec spec{48000, 2, 20};
+                            if (!g.spk_capturer.Open(g.spk_endpoint, spec, err)) {
+                                g.fire_event(
+                                    "{\"t\":\"error\",\"code\":\"endpoint_missing\","
+                                    "\"msg\":\"spk endpoint open failed: " + err + "\","
+                                    "\"hint\":\"检查 VoiceMeeter Aux 是否存在\"}");
+                            }
                         }
                     } else if (g.session && g.session->is_online()) {
                         g.session->OnFrame(frame);
@@ -259,16 +325,22 @@ static void main_loop() {
 
                     // 视频帧 → 解码 → 共享内存
                     if (frame.type == c2::Type::Video) {
-                        if (g.decoder.Init(err)) {
-                            // 喂入 Annex-B 数据到解码器
-                            // TODO(win): 完整解码管线
-                            (void)err;
-                        }
+                        // 复查修复 2026-12-19：旧版每帧调用 decoder.Init()。
+                        // 解码器已在 DeviceAdded 时初始化一次，这里只喂数据。
+                        // TODO(win): FFmpeg 管线接通后：
+                        //   g.decoder.Decode(payload, size, [&](const DecodedFrame& f) {
+                        //       g.shm_writer.PublishFrame(f.planes[0], f.strides[0],
+                        //                                 f.planes[1], f.strides[1],
+                        //                                 f.pts_us, err);
+                        //       首帧后 g.shm_writer.SetOnline();
+                        //   });
                     }
                     // 音频帧（麦克风上行）→ 渲染到 mic endpoint
                     else if (frame.type == c2::Type::AudioMic) {
-                        g.mic_renderer.FeedOpus(frame.payload.data(),
-                                                frame.payload.size(), err);
+                        if (g.mic_renderer.IsOpen()) {
+                            g.mic_renderer.FeedOpus(frame.payload.data(),
+                                                    frame.payload.size(), err);
+                        }
                     }
                 }
             } else if (got == -1) {
@@ -276,6 +348,8 @@ static void main_loop() {
                 g.tcp.close();
                 g.parser.reset();
                 g.shm_writer.SetOffline();
+                g.mic_renderer.Close();
+                g.spk_capturer.Close();
                 g.dd_manager.Restore(g.prev_default_device, err);
                 g.link_kind = LinkKind::None;
                 g.fire_link_event();
@@ -366,6 +440,10 @@ WBSCORE_API int wbs_core_stop(void* h) {
     if (g.loop_thread.joinable()) g.loop_thread.join();
     g.running.store(false);
 
+    // 复查修复 2026-12-19：Session 用 new 创建从不 delete（泄漏）
+    delete g.session;
+    g.session = nullptr;
+
     return WBS_OK;
 }
 
@@ -393,12 +471,16 @@ WBSCORE_API int wbs_core_cmd(void* h, const char* cmd_json) {
     std::string t = root["t"].as_string();
 
     if (t == "wifi_scan") {
-        // TODO(win): NSD/mDNS 扫描 _wbsbd._tcp
+        // TODO(win): NSD/mDNS 扫描 _wbsbd._tcp（C1 服务类型）
     } else if (t == "wifi_connect") {
-        std::string ip   = root["ip"].as_string();
-        int         port = root["port"].as_int(WBS_DEFAULT_TCP_PORT);
-        // TODO(win): g.tcp.open(ip, port, ...)
-        (void)ip; (void)port;
+        // 复查修复 2026-12-19：旧版 TODO 掉。TCP 只能在主循环碰（线程安全），
+        // 这里投递请求槽，由 main_loop 消费。
+        std::string ip = root["ip"].as_string();
+        if (ip.empty()) return WBS_ERR_INVALID_ARG;
+        std::lock_guard<std::mutex> lk(g.wifi_req.m);
+        g.wifi_req.ip      = ip;
+        g.wifi_req.port    = root["port"].as_int(WBS_DEFAULT_TCP_PORT);
+        g.wifi_req.pending = true;
     } else if (t == "set_audio_devices") {
         g.mic_endpoint = root["mic"].as_string(g.mic_endpoint);
         g.spk_endpoint = root["spk"].as_string(g.spk_endpoint);
@@ -419,12 +501,15 @@ WBSCORE_API int wbs_core_cmd(void* h, const char* cmd_json) {
             g.session->SetVideo(cfg);
         }
     } else if (t == "set_switch") {
-        if (g.session && g.session->is_online()) {
-            control::SwitchSet s;
-            s.cam = root["cam"].as_bool(false);
-            s.mic = root["mic"].as_bool(false);
-            s.spk = root["spk"].as_bool(false);
-            g.session->SetSwitch(s);
+        // 复查修复 2026-12-19：未连接时也要记住本地开关（可预置，
+        // HELLO 后 Session::SetSwitch 会下发）；并同步 cur_switch 供快照
+        control::SwitchSet s;
+        s.cam = root["cam"].as_bool(g.cur_switch.cam);
+        s.mic = root["mic"].as_bool(g.cur_switch.mic);
+        s.spk = root["spk"].as_bool(g.cur_switch.spk);
+        g.cur_switch = s;
+        if (g.session) {
+            g.session->SetSwitch(s);   // 内部判 online，未连时仅缓存
         }
     } else if (t == "request_keyframe") {
         if (g.session && g.session->is_online()) {
@@ -456,9 +541,10 @@ WBSCORE_API int wbs_core_get_state(void* h, char* buf, int cap) {
 
     b.key("switches");
     b.begin_object();
-    b.key("cam"); b.value(g.session ? false : false);
-    b.key("mic"); b.value(false);
-    b.key("spk"); b.value(false);
+    // 复查修复 2026-12-19：旧版恒报 false（g.session ? false : false）
+    b.key("cam"); b.value(g.cur_switch.cam);
+    b.key("mic"); b.value(g.cur_switch.mic);
+    b.key("spk"); b.value(g.cur_switch.spk);
     b.end_object();
 
     b.key("takeover");

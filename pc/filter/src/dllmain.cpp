@@ -4,6 +4,13 @@
 // 每个滤镜有独立的 CLSID 和工厂函数。
 // 注册到 CLSID_VideoInputDeviceCategory（视频采集设备类）。
 //
+// 注册方式（2026-12-19 复查后重写）：
+//   1. AMovieDllRegisterServer2 写 HKCR\CLSID\{...}\InprocServer32（strmbase 标准）
+//   2. IFilterMapper2::RegisterFilter 注册到 CLSID_VideoInputDeviceCategory——
+//      由系统组件生成合法的 FILTER_DATA blob。
+//   ✗ 旧版手写注册表路径（缺花括号）+ 伪造 4 字节 FilterData 会导致
+//     ICreateDevEnum 解析失败、设备永远枚举不到（M0b 门禁必挂），已废弃。
+//
 // 参考 OBS win-dshow / Windows SDK PushSource 的注册方式。
 
 #include "wbscam_filter.h"
@@ -12,7 +19,6 @@
 
 #ifdef _WIN32
 
-#include <initguid.h>
 #include <windows.h>
 #include <dshow.h>
 #include <strmif.h>
@@ -42,9 +48,8 @@ static CUnknown* WINAPI CreateExt2Instance(LPUNKNOWN pUnk, HRESULT* pHr) {
 }
 
 // ── AMovieSetup 注册信息 ──
-// 使用 AMovieSetupRegisterFilter2 注册到 VideoInputDeviceCategory
 
-// 引脚描述（所有滤镜共享同一引脚配置）
+// 引脚媒体类型（所有滤镜共享同一引脚配置）
 static const AMOVIESETUP_MEDIATYPE sudPinTypes[] = {
     { &MEDIATYPE_Video, &MEDIASUBTYPE_NV12 },
     { &MEDIATYPE_Video, &MEDIASUBTYPE_YUY2 },
@@ -66,13 +71,13 @@ static const AMOVIESETUP_PIN sudPins[] = {
 };
 
 // 四个滤镜的 Setup 结构
+// 注意：AMOVIESETUP_FILTER 只有 5 个字段（旧版误加第 6 字段导致编译错误，已修）
 static const AMOVIESETUP_FILTER sudRear = {
     &CLSID_WbsCamRear,
     wbscam::kDeviceRear.friendly_name,
     MERIT_NORMAL,
     ARRAYSIZE(sudPins),
-    sudPins,
-    CLSID_LegacyAmFilterCategory
+    sudPins
 };
 
 static const AMOVIESETUP_FILTER sudFront = {
@@ -80,8 +85,7 @@ static const AMOVIESETUP_FILTER sudFront = {
     wbscam::kDeviceFront.friendly_name,
     MERIT_NORMAL,
     ARRAYSIZE(sudPins),
-    sudPins,
-    CLSID_LegacyAmFilterCategory
+    sudPins
 };
 
 static const AMOVIESETUP_FILTER sudExt1 = {
@@ -89,8 +93,7 @@ static const AMOVIESETUP_FILTER sudExt1 = {
     wbscam::kDeviceExt1.friendly_name,
     MERIT_NORMAL,
     ARRAYSIZE(sudPins),
-    sudPins,
-    CLSID_LegacyAmFilterCategory
+    sudPins
 };
 
 static const AMOVIESETUP_FILTER sudExt2 = {
@@ -98,12 +101,11 @@ static const AMOVIESETUP_FILTER sudExt2 = {
     wbscam::kDeviceExt2.friendly_name,
     MERIT_NORMAL,
     ARRAYSIZE(sudPins),
-    sudPins,
-    CLSID_LegacyAmFilterCategory
+    sudPins
 };
 
 // ── COM 类工厂表 ──
-// CFactoryTemplate 数组，DllGetClassObject 遍历此表
+// strmbase 的 dllentry.cpp 通过 extern 引用这两个全局符号
 
 static const CFactoryTemplate g_Templates[] = {
     {
@@ -138,143 +140,129 @@ static const CFactoryTemplate g_Templates[] = {
 
 static const int g_cTemplates = ARRAYSIZE(g_Templates);
 
-// ── 注册到 VideoInputDeviceCategory ──
-// AMovieSetupRegisterFilter2 默认注册到 LegacyAmFilterCategory，
-// 我们需要额外注册到 VideoInputDeviceCategory 以被采集软件枚举。
+// ── 注册到 VideoInputDeviceCategory（IFilterMapper2 标准方式） ──
 
-static HRESULT RegisterAsVideoCaptureDevice(const CLSID& clsid,
-                                             const wchar_t* friendly_name) {
-    // 在 CLSID_VideoInputDeviceCategory 下创建子键
-    // HKCR\CLSID\{VideoInputDeviceCategory}\Instance\{our_clsid}
-    //   -> CLSID = {our_clsid}
-    //   -> FriendlyName = friendly_name
+namespace {
 
-    HKEY hKeyCat = nullptr;
-    HRESULT hr = S_OK;
+struct DeviceRegEntry {
+    const CLSID*  clsid;
+    const WCHAR*  friendly_name;
+};
 
-    // 打开 VideoInputDeviceCategory 的 Instance 子键
-    wchar_t catPath[256];
-    wsprintfW(catPath,
-        L"CLSID\\%08lX-%04X-%04X-%02X%02X-%02X%02X%02X%02X%02X%02X\\Instance",
-        CLSID_VideoInputDeviceCategory.Data1,
-        CLSID_VideoInputDeviceCategory.Data2,
-        CLSID_VideoInputDeviceCategory.Data3,
-        CLSID_VideoInputDeviceCategory.Data4[0],
-        CLSID_VideoInputDeviceCategory.Data4[1],
-        CLSID_VideoInputDeviceCategory.Data4[2],
-        CLSID_VideoInputDeviceCategory.Data4[3],
-        CLSID_VideoInputDeviceCategory.Data4[4],
-        CLSID_VideoInputDeviceCategory.Data4[5],
-        CLSID_VideoInputDeviceCategory.Data4[6],
-        CLSID_VideoInputDeviceCategory.Data4[7]);
+const DeviceRegEntry kDevices[] = {
+    { &CLSID_WbsCamRear,  wbscam::kDeviceRear.friendly_name },
+    { &CLSID_WbsCamFront, wbscam::kDeviceFront.friendly_name },
+    { &CLSID_WbsCamExt1,  wbscam::kDeviceExt1.friendly_name },
+    { &CLSID_WbsCamExt2,  wbscam::kDeviceExt2.friendly_name },
+};
 
-    LONG ret = RegCreateKeyExW(HKEY_CLASSES_ROOT, catPath, 0, nullptr,
-                                REG_OPTION_NON_VOLATILE, KEY_ALL_ACCESS,
-                                nullptr, &hKeyCat, nullptr);
-    if (ret != ERROR_SUCCESS) return HRESULT_FROM_WIN32(ret);
+// REGFILTER2（version 1）所需的引脚与媒体类型描述
+const REGPINTYPES kRegPinTypes[] = {
+    { &MEDIATYPE_Video, &MEDIASUBTYPE_NV12 },
+    { &MEDIATYPE_Video, &MEDIASUBTYPE_YUY2 },
+    { &MEDIATYPE_Video, &MEDIASUBTYPE_RGB32 },
+};
 
-    // 创建 {our_clsid} 子键
-    wchar_t clsidStr[64];
-    wsprintfW(clsidStr,
-        L"%08lX-%04X-%04X-%02X%02X-%02X%02X%02X%02X%02X%02X",
-        clsid.Data1, clsid.Data2, clsid.Data3,
-        clsid.Data4[0], clsid.Data4[1], clsid.Data4[2], clsid.Data4[3],
-        clsid.Data4[4], clsid.Data4[5], clsid.Data4[6], clsid.Data4[7]);
+const REGFILTERPINS kRegPins[] = {
+    {
+        L"Output",          // strName
+        FALSE,              // bRendered
+        TRUE,               // bOutput
+        FALSE,              // bZero
+        FALSE,              // bMany
+        &CLSID_NULL,        // connectsToFilter
+        nullptr,            // connectsToPin
+        ARRAYSIZE(kRegPinTypes),
+        kRegPinTypes
+    }
+};
 
-    HKEY hKeyInst = nullptr;
-    ret = RegCreateKeyExW(hKeyCat, clsidStr, 0, nullptr,
-                           REG_OPTION_NON_VOLATILE, KEY_ALL_ACCESS,
-                           nullptr, &hKeyInst, nullptr);
-    RegCloseKey(hKeyCat);
+HRESULT RegisterDeviceCategory(IFilterMapper2* pFM2, const DeviceRegEntry& dev) {
+    REGFILTER2 rf2 = {};
+    rf2.dwVersion = 1;
+    rf2.dwMerit   = MERIT_NORMAL;
+    rf2.cPins     = ARRAYSIZE(kRegPins);
+    rf2.rgPins    = kRegPins;
 
-    if (ret != ERROR_SUCCESS) return HRESULT_FROM_WIN32(ret);
-
-    // 设置 CLSID 和 FriendlyName
-    wchar_t clsidValue[64];
-    wsprintfW(clsidValue,
-        L"{%08lX-%04X-%04X-%02X%02X-%02X%02X%02X%02X%02X%02X}",
-        clsid.Data1, clsid.Data2, clsid.Data3,
-        clsid.Data4[0], clsid.Data4[1], clsid.Data4[2], clsid.Data4[3],
-        clsid.Data4[4], clsid.Data4[5], clsid.Data4[6], clsid.Data4[7]);
-
-    RegSetValueExW(hKeyInst, L"CLSID", 0, REG_SZ,
-                    (const BYTE*)clsidValue,
-                    (DWORD)(wcslen(clsidValue) + 1) * sizeof(wchar_t));
-
-    RegSetValueExW(hKeyInst, L"FriendlyName", 0, REG_SZ,
-                    (const BYTE*)friendly_name,
-                    (DWORD)(wcslen(friendly_name) + 1) * sizeof(wchar_t));
-
-    // FilterData: 简化版，仅设置 Merit（完整 FilterData 由 AMovieSetup 写入）
-    DWORD merit = MERIT_NORMAL;
-    RegSetValueExW(hKeyInst, L"FilterData", 0, REG_BINARY,
-                    (const BYTE*)&merit, sizeof(merit));
-
-    RegCloseKey(hKeyInst);
-    return hr;
+    // moniker 输出参数传 NULL：只注册到类别，不返回 IMoniker
+    return pFM2->RegisterFilter(*dev.clsid, dev.friendly_name, nullptr,
+                                &CLSID_VideoInputDeviceCategory, nullptr,
+                                &rf2);
 }
 
-static HRESULT UnregisterVideoCaptureDevice(const CLSID& clsid) {
-    wchar_t catPath[512];
-    wsprintfW(catPath,
-        L"CLSID\\%08lX-%04X-%04X-%02X%02X-%02X%02X%02X%02X%02X%02X\\Instance\\%08lX-%04X-%04X-%02X%02X-%02X%02X%02X%02X%02X%02X",
-        CLSID_VideoInputDeviceCategory.Data1,
-        CLSID_VideoInputDeviceCategory.Data2,
-        CLSID_VideoInputDeviceCategory.Data3,
-        CLSID_VideoInputDeviceCategory.Data4[0],
-        CLSID_VideoInputDeviceCategory.Data4[1],
-        CLSID_VideoInputDeviceCategory.Data4[2],
-        CLSID_VideoInputDeviceCategory.Data4[3],
-        CLSID_VideoInputDeviceCategory.Data4[4],
-        CLSID_VideoInputDeviceCategory.Data4[5],
-        CLSID_VideoInputDeviceCategory.Data4[6],
-        CLSID_VideoInputDeviceCategory.Data4[7],
-        clsid.Data1, clsid.Data2, clsid.Data3,
-        clsid.Data4[0], clsid.Data4[1], clsid.Data4[2], clsid.Data4[3],
-        clsid.Data4[4], clsid.Data4[5], clsid.Data4[6], clsid.Data4[7]);
-
-    RegDeleteKeyW(HKEY_CLASSES_ROOT, catPath);
-    return S_OK;
+HRESULT UnregisterDeviceCategory(IFilterMapper2* pFM2, const CLSID& clsid) {
+    return pFM2->UnregisterFilter(&CLSID_VideoInputDeviceCategory, nullptr,
+                                  clsid);
 }
+
+} // namespace
 
 // ── DLL 导出函数 ──
 
 STDAPI DllRegisterServer() {
-    HRESULT hr;
+    HRESULT hr = CoInitialize(nullptr);
+    const bool com_inited = SUCCEEDED(hr);
+    // RPC_E_CHANGED_MODE 表示已有别的套间模式——仍可使用 FM2，继续
+    if (FAILED(hr) && hr != RPC_E_CHANGED_MODE) return hr;
 
-    // 注册所有 COM 类（AMovieSetup 处理 CLSID\InprocServer32）
+    // 1) strmbase 标准注册：HKCR\CLSID\{...}\InprocServer32 + 合法 FilterData
     hr = AMovieDllRegisterServer2(TRUE);
-    if (FAILED(hr)) return hr;
+    if (FAILED(hr)) {
+        if (com_inited) CoUninitialize();
+        return hr;
+    }
 
-    // 额外注册到 VideoInputDeviceCategory
-    struct { const CLSID* clsid; const wchar_t* name; } devices[] = {
-        { &CLSID_WbsCamRear,  wbscam::kDeviceRear.friendly_name },
-        { &CLSID_WbsCamFront, wbscam::kDeviceFront.friendly_name },
-        { &CLSID_WbsCamExt1,  wbscam::kDeviceExt1.friendly_name },
-        { &CLSID_WbsCamExt2,  wbscam::kDeviceExt2.friendly_name },
-    };
+    // 2) 注册到视频采集设备类别（微信/OBS 等枚举走这里）
+    IFilterMapper2* pFM2 = nullptr;
+    hr = CoCreateInstance(CLSID_FilterMapper2, nullptr, CLSCTX_INPROC_SERVER,
+                          IID_IFilterMapper2, reinterpret_cast<void**>(&pFM2));
+    if (FAILED(hr) || !pFM2) {
+        AMovieDllRegisterServer2(FALSE);   // 回滚第 1 步
+        if (com_inited) CoUninitialize();
+        return hr;
+    }
 
-    for (auto& dev : devices) {
-        hr = RegisterAsVideoCaptureDevice(*dev.clsid, dev.name);
+    for (const auto& dev : kDevices) {
+        hr = RegisterDeviceCategory(pFM2, dev);
         if (FAILED(hr)) {
-            // 回滚已注册的
-            // TODO(win): 完善回滚逻辑
+            // 回滚已注册的设备类别项
+            for (const auto& d2 : kDevices) {
+                if (d2.clsid == dev.clsid) break;
+                UnregisterDeviceCategory(pFM2, *d2.clsid);
+            }
+            pFM2->Release();
+            AMovieDllRegisterServer2(FALSE);
+            if (com_inited) CoUninitialize();
             return hr;
         }
     }
 
+    pFM2->Release();
+    if (com_inited) CoUninitialize();
     return S_OK;
 }
 
 STDAPI DllUnregisterServer() {
-    // 移除 VideoInputDeviceCategory 注册
-    UnregisterVideoCaptureDevice(CLSID_WbsCamRear);
-    UnregisterVideoCaptureDevice(CLSID_WbsCamFront);
-    UnregisterVideoCaptureDevice(CLSID_WbsCamExt1);
-    UnregisterVideoCaptureDevice(CLSID_WbsCamExt2);
+    HRESULT hr = CoInitialize(nullptr);
+    const bool com_inited = SUCCEEDED(hr);
+    if (FAILED(hr) && hr != RPC_E_CHANGED_MODE) return hr;
 
-    // 移除 COM 注册
-    return AMovieDllRegisterServer2(FALSE);
+    IFilterMapper2* pFM2 = nullptr;
+    HRESULT hr2 = CoCreateInstance(CLSID_FilterMapper2, nullptr,
+                                   CLSCTX_INPROC_SERVER, IID_IFilterMapper2,
+                                   reinterpret_cast<void**>(&pFM2));
+    if (SUCCEEDED(hr2) && pFM2) {
+        for (const auto& dev : kDevices) {
+            UnregisterDeviceCategory(pFM2, *dev.clsid);
+        }
+        pFM2->Release();
+    }
+
+    // 移除 COM 注册（strmbase）
+    HRESULT hrUnreg = AMovieDllRegisterServer2(FALSE);
+
+    if (com_inited) CoUninitialize();
+    return FAILED(hrUnreg) ? hrUnreg : S_OK;
 }
 
 // ── strmbase 要求的 DLL 入口 ──
@@ -283,18 +271,6 @@ extern "C" BOOL WINAPI DllEntryPoint(HINSTANCE, ULONG, LPVOID);
 
 BOOL APIENTRY DllMain(HINSTANCE hInst, DWORD reason, LPVOID reserved) {
     return DllEntryPoint(hInst, reason, reserved);
-}
-
-// ── strmbase 全局变量 ──
-// strmbase 要求以下全局变量存在
-
-const AMOVIESETUP_FILTER* g_amovieSetupFilter = &sudRear; // 默认值
-int g_amovieSetupFilterCount = g_cTemplates;
-
-// CFactoryTemplate 的全局访问
-const CFactoryTemplate* GetFactoryTemplates(int& count) {
-    count = g_cTemplates;
-    return g_Templates;
 }
 
 #else

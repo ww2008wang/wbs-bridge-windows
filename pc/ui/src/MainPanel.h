@@ -25,6 +25,10 @@
 #include <wx/gauge.h>
 #include <wx/collpane.h>
 #include <wx/timer.h>
+#include <wx/tglbtn.h>
+
+#include <functional>
+#include <vector>
 
 class WbsBridgeApp;
 
@@ -68,6 +72,7 @@ private:
     void SendSwitch(const char* key, bool on);
     void SendSetLens(const wxString& id);
     void SendSetVideo(int w, int h, int fps, int bitrate_kbps);
+    void ApplyVideoChoice();   // 分辨率/帧率下拉共用（复查修复 2026-12-19）
 
     /* ---- 事件处理 ---- */
     void OnClose(wxCloseEvent& evt);

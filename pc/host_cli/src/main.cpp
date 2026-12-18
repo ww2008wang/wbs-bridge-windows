@@ -21,6 +21,7 @@
 
 #include <cstdio>
 #include <cstring>
+#include <cstdlib>
 #include <string>
 #include <thread>
 #include <chrono>
@@ -33,7 +34,9 @@
 #  include <unistd.h>
 #endif
 
-#include "pc/core/include/wbscore.h"
+// 复查修复 2026-12-19：旧版 include 路径写死 "pc/core/include/wbscore.h"，
+// 与 CMake 的 include 目录（pc/core/include）不匹配导致编译失败。
+#include "wbscore.h"
 
 static void on_event(void* /*user*/, const char* json) {
     // 简单适配：stderr 打印事件，stdout 保留给控制台提示

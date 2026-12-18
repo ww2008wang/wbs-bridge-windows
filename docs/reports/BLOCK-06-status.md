@@ -1,6 +1,7 @@
 # BLOCK-06 状态报告 · 集成验收（M1–M4）
 
-> 最后更新：2026-12-19 00:40 CST
+> 最后更新：2026-12-19（lead 全量复查修订）
+> **复查注记 2026-12-19**：lead 复查发现本块 3 处问题（致命 1：protocol_conformance.py 连接方向反了——Host 才是 TCP 客户端，脚本改为默认 listen 假手机模式；中低 2：longrun_monitor.py stdin 未接管 start 发不进 / audio_latency_click.py 死代码），已全部修复，详见 [REVIEW-windows-code-2026-12-19.md](REVIEW-windows-code-2026-12-19.md)。
 > 目录所有权：tests/ · docs/test-records/ · docs/reports/BLOCK-06*
 > 状态：**测试套件已就绪，实测全部待 Windows + 基准机在位**（TODO(win)）
 

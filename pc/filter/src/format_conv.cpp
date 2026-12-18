@@ -29,6 +29,23 @@ size_t FormatConverter::Convert(const uint8_t* src, const FrameInfo& src_info,
         return sz;
     }
 
+    // 同 fourcc 但尺寸不同：NV12 走最近邻缩放（C4：尺寸不符滤镜内转换）
+    // 复查修复 2026-12-19：旧版此场景返回 0（黑帧），1080p 源→720p 消费者会黑屏
+    if (src_info.fourcc == dst_info.fourcc &&
+        src_info.fourcc == FOURCC_NV12 &&
+        (src_info.width != dst_info.width ||
+         src_info.height != dst_info.height)) {
+        const uint8_t* src_y  = src;
+        const uint8_t* src_uv = src + (size_t)src_info.stride_y * src_info.height;
+        uint8_t* dst_y  = dst;
+        uint8_t* dst_uv = dst + (size_t)dst_info.width * dst_info.height;
+        ScaleNv12(src_y, src_info.stride_y, src_uv, src_info.stride_uv,
+                  src_info.width, src_info.height,
+                  dst_y, dst_info.width, dst_uv, dst_info.width,
+                  dst_info.width, dst_info.height);
+        return (size_t)dst_info.width * dst_info.height * 3 / 2;
+    }
+
     // NV12 → YUY2
     if (src_info.fourcc == FOURCC_NV12 && dst_info.fourcc == FOURCC_YUY2) {
         const uint8_t* src_y  = src;

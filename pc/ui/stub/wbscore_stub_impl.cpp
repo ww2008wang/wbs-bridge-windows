@@ -10,7 +10,7 @@
  * 所有 UI 读 C5 事件并更新控件，只走 C ABI，与真实核心库完全透明切换。
  */
 
-#include "wbscore_stub.h"
+#include "wbscore.h"
 
 #include <thread>
 #include <atomic>

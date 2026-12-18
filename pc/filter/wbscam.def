@@ -1,10 +1,13 @@
 ; wbscam.def — COM DLL 导出定义
 ;
-; strmbase 已提供 DllGetClassObject 和 DllCanUnloadNow，
-; 这里只导出注册/反注册函数。
+; strmbase(dllentry.cpp) 提供 DllGetClassObject / DllCanUnloadNow /
+; DllEntryPoint 的实现，但导出表必须由本 .def 给出——
+; 缺 DllGetClassObject 会导致 CoCreateInstance 失败（复查修复 2026-12-19）。
 
 LIBRARY wbscam
 
 EXPORTS
+    DllGetClassObject   PRIVATE
+    DllCanUnloadNow     PRIVATE
     DllRegisterServer   PRIVATE
     DllUnregisterServer PRIVATE

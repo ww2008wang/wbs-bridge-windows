@@ -1,5 +1,5 @@
 /**
- * @file wbscore_stub.h
+ * @file wbscore.h (STUB)
  * @brief BLOCK-05 开发期 stub wbscore —— 完整的 C5 C ABI 假实现
  *
  * 行为：
@@ -13,8 +13,8 @@
  * 把 CMake 的链接目标从 wbscore_stub 切为 wbscore 即可。
  */
 
-#ifndef WBSCORE_STUB_H
-#define WBSCORE_STUB_H
+#ifndef WBSCORE_H
+#define WBSCORE_H
 
 #include <cstdint>
 #include <cstddef>
@@ -76,4 +76,4 @@ WBSCORE_API const char* wbs_core_version(void);
 }
 #endif
 
-#endif /* WBSCORE_STUB_H */
+#endif /* WBSCORE_H */

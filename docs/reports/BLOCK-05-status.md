@@ -1,6 +1,7 @@
 # BLOCK-05 状态报告 · PC 界面（wxWidgets）+ 安装器（Inno Setup）
 
-> 最后更新：2026-12-19 00:30 CST
+> 最后更新：2026-12-19（lead 全量复查修订）
+> **复查注记 2026-12-19**：lead 复查发现本块 5 处问题（致命 1：wxEVT_WBS_EVENT 从未 Bind → UI 永不更新；高危 3：tray_icon_ 基类指针调派生方法编译错误 / stub 头文件名与真头不一致致 USE_STUB_CORE=OFF 断裂 / SendSwitch 单键 JSON 误关另两开关；中低 2：整卡禁用级联致开关不可预置+事件对象泄漏、托盘图标未初始化内存作画），已全部修复，详见 [REVIEW-windows-code-2026-12-19.md](REVIEW-windows-code-2026-12-19.md)。stub 头已改名 `stub/wbscore.h`，CMake include 目录按模式二选一。
 > 契约版本：CONTRACTS v1（C1/C4/C5/C6/C7）
 > 目录所有权：pc/ui/ · pc/installer/ · docs/reports/BLOCK-05*
 

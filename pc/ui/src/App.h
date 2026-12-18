@@ -16,6 +16,7 @@
 
 // ---- 前向声明 ----
 class MainPanel;
+class WbsBridgeTray;   // 复查修复 2026-12-19：tray_icon_ 需用派生类型
 
 // ---- 自定义事件（核心线程 → UI 线程） ----
 wxDECLARE_EVENT(wxEVT_WBS_EVENT, wxCommandEvent);
@@ -43,7 +44,9 @@ public:
 private:
     void*         core_handle_ = nullptr;
     MainPanel*    main_panel_  = nullptr;
-    wxTaskBarIcon* tray_icon_  = nullptr;
+    // 复查修复 2026-12-19：旧版声明为基类 wxTaskBarIcon*，
+    // 调用 OnCoreEventJson() 编译不过；改派生类型
+    WbsBridgeTray* tray_icon_  = nullptr;
 
     bool InitCore();
     void ShutdownCore();

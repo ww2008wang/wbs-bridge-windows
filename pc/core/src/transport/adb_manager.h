@@ -114,15 +114,17 @@ private:
     std::atomic<bool>       tracking_{false};
     mutable std::mutex      mutex_;
     std::condition_variable cv_;
+    std::mutex              cv_mutex_;   // cv_.wait_for 用（退避睡眠可被 stop 打断）
     std::deque<AdbEvent>    events_;
     std::map<std::string, std::string> devices_;   // serial -> state
     std::string             active_serial_;
     bool                    conflict_reported_ = false;
 
-    // 子进程句柄（Win32），以 void* 存放避免头文件引入 windows.h
-    void* track_process_ = nullptr;   // PROCESS_INFORMATION.hProcess
-    void* track_thread_h_ = nullptr;  // PROCESS_INFORMATION.hThread
-    void* track_stdout_r_ = nullptr;  // 读端
+    // track-devices 的 smart socket 连接（复查修复 2026-12-19：
+    // 旧版为 adb 子进程句柄，现直连 adb server 协议，见 .cpp 顶部注释）。
+    // 以 uintptr_t 存放 SOCKET，避免头文件引入 winsock2.h。
+    static constexpr uintptr_t INVALID_TRACK_SOCKET = ~static_cast<uintptr_t>(0);
+    uintptr_t track_socket_ = INVALID_TRACK_SOCKET;
 };
 
 } // namespace transport

@@ -254,6 +254,56 @@ bool parse(const std::string& text, Value& out) {
     return p.run(out);
 }
 
+/* ============================== dump ============================== */
+
+std::string dump(const Value& v) {
+    switch (v.type()) {
+        case Value::Type::Null:
+            return "null";
+        case Value::Type::Bool:
+            return v.as_bool() ? "true" : "false";
+        case Value::Type::Number: {
+            double d = v.as_double();
+            // 整数值不带小数点，浮点保留 3 位（与 Builder 行为一致）
+            char buf[40];
+            double int_part = 0;
+            if (std::modf(d, &int_part) == 0.0 &&
+                d >= -1e15 && d <= 1e15) {
+                std::snprintf(buf, sizeof(buf), "%lld",
+                              static_cast<long long>(d));
+            } else {
+                std::snprintf(buf, sizeof(buf), "%.3f", d);
+            }
+            return buf;
+        }
+        case Value::Type::String:
+            return "\"" + escape(v.as_string()) + "\"";
+        case Value::Type::Array: {
+            std::string out = "[";
+            bool first = true;
+            for (const auto& item : v.items()) {
+                if (!first) out += ",";
+                first = false;
+                out += dump(item);
+            }
+            out += "]";
+            return out;
+        }
+        case Value::Type::Object: {
+            std::string out = "{";
+            bool first = true;
+            for (const auto& kv : v.members()) {
+                if (!first) out += ",";
+                first = false;
+                out += "\"" + escape(kv.first) + "\":" + dump(kv.second);
+            }
+            out += "}";
+            return out;
+        }
+    }
+    return "null";
+}
+
 /* ============================== Builder ============================== */
 
 std::string escape(const std::string& s) {

@@ -14,7 +14,7 @@
 #include <wx/tglbtn.h>
 
 extern "C" {
-#include "wbscore_stub.h"
+#include "wbscore.h"
 }
 
 #include <cstdio>
@@ -294,10 +294,16 @@ void MainPanel::SendCmd(const wxString& json) {
 }
 
 void MainPanel::SendSwitch(const char* key, bool on) {
-    char buf[128];
+    // 复查修复 2026-12-19：C2.3 set_switch 是三键全量语义，
+    // 旧版只发单键 → 真实核心把缺省键按 false 处理，切一个开关会误关另两个。
+    // 现按当前状态合成全量三元组（key/on 已先行更新成员，直接读即可）。
+    (void)key; (void)on;
+    char buf[160];
     std::snprintf(buf, sizeof(buf),
-                  "{\"t\":\"set_switch\",\"%s\":%s}",
-                  key, on ? "true" : "false");
+                  "{\"t\":\"set_switch\",\"cam\":%s,\"mic\":%s,\"spk\":%s}",
+                  cam_on_ ? "true" : "false",
+                  mic_on_ ? "true" : "false",
+                  spk_on_ ? "true" : "false");
     SendCmd(wxString::FromUTF8(buf));
 }
 
@@ -354,6 +360,16 @@ void MainPanel::OnLensChoice(wxCommandEvent&) {
 }
 
 void MainPanel::OnResChoice(wxCommandEvent&) {
+    ApplyVideoChoice();   // 复查修复：与 fps 下拉共用同一入口
+}
+
+void MainPanel::OnFpsChoice(wxCommandEvent&) {
+    // 复查修复 2026-12-19：旧版 new wxCommandEvent() 泄漏；
+    // 抽公共入口，两个下拉共用
+    ApplyVideoChoice();
+}
+
+void MainPanel::ApplyVideoChoice() {
     const int sel = res_choice_->GetSelection();
     int w = 1920, h = 1080;
     if (sel == 1) { w = 1280; h = 720; }
@@ -362,10 +378,6 @@ void MainPanel::OnResChoice(wxCommandEvent&) {
     // CONTRACTS C2.3 默认 6000kbps；720p 用 3000，480p 用 1500
     const int kbps = (h >= 1080) ? 6000 : (h >= 720 ? 3000 : 1500);
     SendSetVideo(w, h, fps, kbps);
-}
-
-void MainPanel::OnFpsChoice(wxCommandEvent&) {
-    OnResChoice(*new wxCommandEvent()); // 复用分辨率计算逻辑
 }
 
 void MainPanel::OnWifiScan(wxCommandEvent&) {
@@ -560,10 +572,32 @@ void MainPanel::ApplyError(const wxString& code, const wxString& msg,
 
 void MainPanel::SetCardsEnabled(bool enabled) {
     // 未连接：三卡置灰但开关可预置（需求 F8 + §5.1 交互规则）
-    cam_card_->Enable(enabled);
-    mic_card_->Enable(enabled);
-    spk_card_->Enable(enabled);
-    // 开关按钮保持可用（可预置）
+    // 复查修复 2026-12-19：旧版整卡 Enable(false) 后再对开关 Enable(true)——
+    // wxWidgets 中父容器禁用会级联禁死全部子控件，子控件单独 Enable
+    // 无法越过父级，导致"开关可预置"失效。改为逐控件禁用、跳过三个开关。
+    auto toggle_tree = [enabled](wxWindow* root,
+                                 const std::vector<wxWindow*>& keep) {
+        // 递归遍历子窗口，除 keep 列表外全部置灰
+        std::function<void(wxWindow*)> walk = [&](wxWindow* w) {
+            for (wxWindow* child = w->GetFirstChild(); child;
+                 child = child->GetNextSibling()) {
+                bool exempt = false;
+                for (auto* k : keep) {
+                    if (child == k) { exempt = true; break; }
+                }
+                if (!exempt) child->Enable(enabled);
+                walk(child);
+            }
+        };
+        walk(root);
+    };
+
+    const std::vector<wxWindow*> keep = { cam_switch_, mic_switch_, spk_switch_ };
+    toggle_tree(cam_card_, keep);
+    toggle_tree(mic_card_, keep);
+    toggle_tree(spk_card_, keep);
+
+    // 开关本身恒可用，且视觉上不置灰
     cam_switch_->Enable(true);
     mic_switch_->Enable(true);
     spk_switch_->Enable(true);

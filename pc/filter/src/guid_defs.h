@@ -7,7 +7,11 @@
 #pragma once
 
 #ifdef _WIN32
+// INITGUID 必须在任何 DEFINE_GUID 之前：否则宏只产生 extern 声明，
+// 链接时找不到 CLSID 定义（LNK2001）。selectany 保证多 TU 包含不重定义。
+#include <initguid.h>
 #include <guiddef.h>
+#include <dshow.h>
 #else
 // 非 Windows 桩: 最小 GUID 定义（仅供语法检查）
 #include <cstdint>
@@ -50,6 +54,13 @@ DEFINE_GUID(CLSID_WbsCamExt1,
 // P1 扩展2（预留）: {2B553569-99DD-4F6C-AE8C-11D626716D6B}
 DEFINE_GUID(CLSID_WbsCamExt2,
     0x2B553569, 0x99DD, 0x4F6C, 0xAE, 0x8C, 0x11, 0xD6, 0x26, 0x71, 0x6D, 0x6B);
+
+// Windows SDK 头文件不提供 MEDIASUBTYPE_NV12（历史遗留），按 DirectShow
+// FOURCC→GUID 标准规则自行定义：Data1 = MAKEFOURCC('N','V','1','2') = 0x3231564E。
+// 若未来 SDK 提供同名定义，selectany 语义会因重复定义报错——届时删除本段即可
+// （复查注 2026-12-19：截至 Win11 SDK 26100 仍未提供）。
+DEFINE_GUID(MEDIASUBTYPE_NV12,
+    0x3231564E, 0x0000, 0x0010, 0x80, 0x00, 0x00, 0xAA, 0x00, 0x38, 0x9B, 0x71);
 
 // ──────────────────────────────────────────────────────────────
 // 共享内存段名（CONTRACTS C3）

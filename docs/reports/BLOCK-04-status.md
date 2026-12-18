@@ -1,6 +1,7 @@
 # BLOCK-04 状态报告 · PC 核心库（wbscore）+ CLI 验证台
 
-> 最后更新：2026-12-19 00:15 CST
+> 最后更新：2026-12-19（lead 全量复查修订）
+> **复查注记 2026-12-19**：lead 复查发现本块 10 处问题（高危 2：心跳 ~15ms 误判死链 / OnLenses 发非法 JSON "[...]"；另 get_state 开关恒 false、音频端点从未 Open、adb track-devices 子进程解析不可靠→重写为 smart socket 协议、wifi_connect 空转→实现为跨线程请求槽、Session 泄漏、welcome os 字段、host_cli include 路径、decoder 每帧重复 Init），已全部修复，详见 [REVIEW-windows-code-2026-12-19.md](REVIEW-windows-code-2026-12-19.md)。
 > 契约版本：CONTRACTS v1（C2/C3/C5/C6）
 > 目录所有权：pc/core/ · pc/host_cli/ · pc/third_party/ · docs/reports/BLOCK-04*
 

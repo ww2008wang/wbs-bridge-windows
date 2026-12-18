@@ -16,7 +16,7 @@
 
 // C5 接口（开发期链 stub，联调期链 wbscore）
 extern "C" {
-#include "wbscore_stub.h"
+#include "wbscore.h"
 }
 
 #include <string>
@@ -52,10 +52,12 @@ static wxIcon MakeDotIcon(const wxString& link) {
     else                     color = wxColour(149, 165, 166);  // 灰
 
     const int size = 16;
-    wxBitmap bmp(size, size);
+    // 复查修复 2026-12-19：32 位位图 + 全透明背景清屏，
+    // 旧版 *wxTRANSPARENT_BRUSH + Clear() 在未初始化内存上作画（花屏）
+    wxBitmap bmp(size, size, 32);
     wxMemoryDC dc;
     dc.SelectObject(bmp);
-    dc.SetBackground(*wxTRANSPARENT_BRUSH);
+    dc.SetBackground(wxBrush(wxColour(0, 0, 0, 0)));
     dc.Clear();
     dc.SetBrush(wxBrush(color));
     dc.SetPen(*wxTRANSPARENT_PEN);
@@ -166,6 +168,10 @@ bool WbsBridgeApp::OnInit() {
     // 主面板（初始隐藏，托盘常驻）
     MainPanel* panel = new MainPanel(nullptr, this);
     main_panel_ = panel;
+
+    // 复查修复 2026-12-19：核心事件投递到 app 对象，但旧版从未绑定
+    // wxEVT_WBS_EVENT 处理器 → 所有事件被静默丢弃，UI 永不更新。
+    Bind(wxEVT_WBS_EVENT, &WbsBridgeApp::OnWbsEvent, this);
 
     // 托盘
     tray_icon_ = new WbsBridgeTray(this);

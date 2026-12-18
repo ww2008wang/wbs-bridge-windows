@@ -98,25 +98,14 @@ def main():
     ap.add_argument("--outdir", default="../docs/test-records")
     args = ap.parse_args()
 
-    print("可用设备：")
-    print(sd.query_devices())
-    print(f"\n模式: {args.mode} | 播放: {args.play} | 录音: {args.rec}")
-
     wave, marks = build_play_stream(args.clicks)
     click = make_click(int(SR * CLICK_LEN_MS / 1000))
-    rec_len = len(wave) + int(SR * 0.5)  # 多录 0.5s 尾巴
 
-    print(f"播放 {args.clicks} 个咔嗒（{len(wave)/SR:.1f}s），同步录音…")
-    rec = sd.playrec(wave, samplerate=SR, channels=1,
-                     device=None,  # 由 --play/--rec 名字映射（见下）
-                     input_mapping=[1], output_mapping=[1],
-                     blocking=False)
-    # sounddevice 的 playrec 单设备双工；虚拟声卡直通需要两个设备时，
-    # 改用两条流 + 时钟对齐。简化：cable 模式下 VoiceMeeter 的
-    # Input/Output 是同驱动双端点，用 --play 做输出设备、--rec 做输入设备：
-    sd.stop()
-    out_dev = sd.query_devices(kind="output")
-    in_dev = sd.query_devices(kind="input")
+    # 复查修复 2026-12-19：删掉旧版开头的废弃 playrec 调用
+    # （blocking=False 立即 stop 的死代码 + void_devs walrus 杂耍）
+    print("可用设备：")
+    print(sd.query_devices())
+
     play_idx = rec_idx = None
     for i, d in enumerate(sd.query_devices()):
         if args.play.lower() in d["name"].lower() and d["max_output_channels"] > 0:
@@ -126,7 +115,10 @@ def main():
     if play_idx is None or rec_idx is None:
         print("找不到指定端点。请把 --play/--rec 改成上面列表里的名字。")
         sys.exit(91)
-    (void_devs := (out_dev, in_dev))  # 仅为消除未用告警
+
+    print(f"\n模式: {args.mode} | 播放: {args.play}({play_idx}) | "
+          f"录音: {args.rec}({rec_idx})")
+    print(f"播放 {args.clicks} 个咔嗒（{len(wave)/SR:.1f}s），同步录音…")
 
     t_start = time.monotonic()
     recorded = sd.playrec(wave, samplerate=SR, channels=1,

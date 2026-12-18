@@ -134,15 +134,19 @@ class Monitor:
 
 
 def run_cli_mode(mon: Monitor, cli_cmd: str, minutes: float):
+    # 复查修复 2026-12-19：旧版 stdin 未接管（没 pipe），CLI 收不到
+    # "start" 命令 → 核心永不启动，监控空转。现 pipe stdin 并主动下发。
     proc = subprocess.Popen(cli_cmd.split(),
+                            stdin=subprocess.PIPE,
                             stdout=subprocess.DEVNULL,
                             stderr=subprocess.PIPE,
                             text=True, encoding="utf-8", errors="replace")
-    # 驱动 cli：start
     try:
-        proc.stdin.reconfigure(line_buffering=True)
-    except Exception:
-        pass
+        proc.stdin.write("start\n")
+        proc.stdin.flush()
+    except (OSError, ValueError) as e:
+        mon.log(f"无法向 CLI 写入 start: {e}")
+
     deadline = time.monotonic() + minutes * 60
     mon.log(f"监控 {minutes} 分钟（cli 子进程模式）…")
     try:
@@ -158,6 +162,11 @@ def run_cli_mode(mon: Monitor, cli_cmd: str, minutes: float):
     except KeyboardInterrupt:
         mon.log("手动中断")
     finally:
+        try:
+            proc.stdin.write("quit\n")
+            proc.stdin.flush()
+        except (OSError, ValueError):
+            pass
         proc.terminate()
         try:
             proc.wait(timeout=5)

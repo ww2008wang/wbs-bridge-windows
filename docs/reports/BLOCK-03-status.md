@@ -1,6 +1,7 @@
 # BLOCK-03 状态报告 · PC DirectShow 虚拟摄像头滤镜
 
-> 最后更新：2026-12-18
+> 最后更新：2026-12-19（lead 全量复查修订）
+> **复查注记 2026-12-19**：lead 复查发现本块 6 处问题（致命 3：CLSID 链接失败 / AMOVIESETUP_FILTER 字段数编译错误 / 手写注册表+伪 FilterData 导致设备无法枚举；高危 1：def 缺 DllGetClassObject 导出；中低 2：GetFormat 悬垂指针 / NV12 异尺寸黑屏），已全部修复，详见 [REVIEW-windows-code-2026-12-19.md](REVIEW-windows-code-2026-12-19.md)。注册方式已改为 IFilterMapper2 标准路径。
 > 区块：BLOCK-03（pc/filter/ + docs/reports/BLOCK-03*）
 > 契约版本：CONTRACTS v1（冻结）
 

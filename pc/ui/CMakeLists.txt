@@ -36,15 +36,17 @@ set(UI_HEADERS
 )
 
 set(STUB_SOURCES
-    stub/wbscore_stub.cpp
-    stub/wbscore_stub.h
+    stub/wbscore_stub_impl.cpp
+    stub/wbscore.h
 )
 
 add_executable(WbsBridge WIN32 ${UI_SOURCES} ${UI_HEADERS})
 
+# 复查修复 2026-12-19：stub include 目录按模式二选一——
+# 旧版 stub/ 无条件在 include 路径里，真实模式下 stub/wbscore.h 会抢先命中，
+# 链到的头与库不一致。现两种模式各自只有一个 wbscore.h 可见。
 target_include_directories(WbsBridge PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/src
-    ${CMAKE_CURRENT_SOURCE_DIR}/stub
 )
 
 target_link_libraries(WbsBridge PRIVATE ${wxWidgets_LIBRARIES})
@@ -53,6 +55,7 @@ target_link_libraries(WbsBridge PRIVATE ${wxWidgets_LIBRARIES})
 if(USE_STUB_CORE)
     message(STATUS "WbsBridge: linking STUB core (development mode)")
     target_sources(WbsBridge PRIVATE ${STUB_SOURCES})
+    target_include_directories(WbsBridge PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/stub)
     target_compile_definitions(WbsBridge PRIVATE WBSCORE_STATIC)
 else()
     message(STATUS "WbsBridge: linking real wbscore from pc/out")
