@@ -15,7 +15,10 @@ namespace wbscam {
 
 CWbsCamFilter::CWbsCamFilter(LPUNKNOWN pUnk, HRESULT* pHr,
                               const DeviceConfig& config)
-    : CSource(config.friendly_name, pUnk, *config.clsid, pHr)
+    // 复查二轮 2026-12-19：CSource 首参是 TCHAR*（非 const），
+    // 直接传 const wchar_t* 在 MSVC 报 C2664；strmbase 只读该名字，
+    // const_cast 安全（SDK 样例同做法）。
+    : CSource(const_cast<WCHAR*>(config.friendly_name), pUnk, *config.clsid, pHr)
     , config_(config)
     , mode_(FilterMode::TestPattern)
     , stream_(nullptr)

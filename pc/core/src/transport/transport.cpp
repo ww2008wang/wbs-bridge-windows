@@ -19,8 +19,11 @@ namespace wbsbd {
 namespace transport {
 namespace {
 
+// 复查二轮 2026-12-19：旧版此常量在 #if _WIN32 内，
+// 但 TcpLink 构造初始化列表无条件引用 → 非 Windows 编译断裂。移出守卫。
+constexpr uintptr_t kInvalidSocket = ~static_cast<uintptr_t>(0);
+
 #if defined(_WIN32)
-constexpr uintptr_t kInvalidSocket = static_cast<uintptr_t>(INVALID_SOCKET);
 static bool g_wsa_ready = false;
 #endif
 

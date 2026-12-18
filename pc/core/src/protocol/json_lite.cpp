@@ -1,5 +1,6 @@
 #include "json_lite.h"
 
+#include <cctype>   // 复查二轮 2026-12-19：std::isdigit 需要（旧版靠传递包含，MSVC 不保证）
 #include <cstdio>
 #include <cstdlib>
 #include <cmath>

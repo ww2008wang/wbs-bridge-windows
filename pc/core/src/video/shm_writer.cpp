@@ -37,6 +37,14 @@ bool ShmWriter::Create(const std::string& slot, uint32_t width,
 
     if (slot.empty()) { err = "slot is empty"; return false; }
     if (width == 0 || height == 0) { err = "invalid dimensions"; return false; }
+    // 复查二轮 2026-12-19：越界防护——C3 槽容量按 1920×1080 NV12 上限
+    // (3110400B) 冻结，超限的帧会在 PublishFrame 写穿相邻槽。
+    const size_t need = static_cast<size_t>(width) * height * 3 / 2;
+    if (need > kMaxFrameSize) {
+        err = "frame size " + std::to_string(need) +
+              " exceeds C3 slot capacity " + std::to_string(kMaxFrameSize);
+        return false;
+    }
 
 #if defined(_WIN32)
     // 段名：WBSBridge.Video.{slot}.Ring
