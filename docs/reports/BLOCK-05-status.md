@@ -20,8 +20,8 @@
 ## 文件清单
 
 ### stub（pc/ui/stub/）
-- `wbscore_stub.h` — C5 C ABI 完整声明（与 pc/core/include/wbscore.h 同签名）
-- `wbscore_stub.cpp` — 假核心：启动后台线程每 2s 发 state、4s 发 stats、6s 发 switch，3 秒后模拟 USB 上线并发 lenses；cmd 解析 set_switch/set_lens/set_video/takeover/restore_default 并回事件
+- `wbscore.h` — C5 C ABI 完整声明（与 pc/core/include/wbscore.h 同签名同 guard；复查修复 2026-12-19 由 wbscore_stub.h 改名，源码 include 两种模式零改动）
+- `wbscore_stub_impl.cpp` — 假核心：启动后台线程每 2s 发 state、4s 发 stats、6s 发 switch，3 秒后模拟 USB 上线并发 lenses；cmd 解析 set_switch/set_lens/set_video/takeover/restore_default 并回事件
 
 ### UI（pc/ui/src/）
 - `App.h/.cpp` — WbsBridgeApp（单实例、手动启动）+ WbsBridgeTray（四色图标、弹出菜单：状态行/三开关/打开面板/退出）；核心回调仅拷贝字符串 + wxQueueEvent
